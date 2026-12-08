@@ -44,9 +44,16 @@ struct LauncherRow {
               action: .mode(.apps), keywords: "apps applications launch"),
         .init("Search Documents", "Find local files or search Google Drive", kind: "Command", icon: .symbol("doc.text.magnifyingglass"),
               action: .mode(.docs), keywords: "docs documents files drive find"),
+        .init("Search Settings", "Find a pane in macOS System Settings", kind: "Command", icon: .symbol("gearshape"),
+              action: .mode(.settings), keywords: "preferences panes"),
         .init("New Browser Tab", "Open a fresh tab in your default browser", kind: "Command", icon: .symbol("plus.rectangle.on.rectangle"),
               action: .browserTab, keywords: "website internet chrome firefox safari arc edge new tab")
     ]
+
+    static let settings = SystemSetting.panes.map {
+        LauncherRow($0.name, "Open in System Settings", kind: "Setting", icon: .symbol($0.symbol),
+                    action: .open($0.url), search: $0.search)
+    }
 
     static func emoji(_ entry: EmojiEntry) -> LauncherRow {
         .init(entry.name, "Return to insert · ⌥ Return to copy", kind: "Emoji",

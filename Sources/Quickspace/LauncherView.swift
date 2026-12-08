@@ -157,10 +157,11 @@ final class LauncherView: NSView {
             button.state = mode == item ? .on : .off
         }
         switch inputMode {
-        case .all: search.placeholderString = "Search apps, emoji, and commands…"
+        case .all: search.placeholderString = "Search apps, emoji, settings, and commands…"
         case .emoji: search.placeholderString = "Search emoji…"
         case .apps: search.placeholderString = "Search installed apps…"
         case .docs: search.placeholderString = "Search document names…"
+        case .settings: search.placeholderString = "Search System Settings…"
         }
     }
 

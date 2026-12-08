@@ -204,7 +204,8 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
                 populate(LauncherRow.commands + Array(favoriteEmoji().prefix(6)), label: "Quick actions")
             } else {
                 let emoji = matchedEmoji(phrase, limit: 16)
-                populate(rankedMatches(LauncherRow.commands + apps + emoji, for: phrase, limit: 60, search: \.search), label: "Results")
+                let candidates = LauncherRow.commands + apps + LauncherRow.settings + emoji
+                populate(rankedMatches(candidates, for: phrase, limit: 60, search: \.search), label: "Results")
             }
         case .emoji:
             populate(query.text.isEmpty ? favoriteEmoji() : matchedEmoji(phrase, limit: 100),
@@ -214,6 +215,10 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
                      label: "Applications")
         case .docs:
             updateDocuments(query)
+        case .settings:
+            let settings = LauncherRow.settings
+            populate(rankedMatches(settings, for: phrase, limit: settings.count, search: \.search),
+                     label: "System Settings")
         }
     }
 

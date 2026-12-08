@@ -5,6 +5,11 @@ public enum SearchMode: String, CaseIterable {
     case emoji = "Emoji"
     case apps = "Apps"
     case docs = "Docs"
+    case settings = "Settings"
+
+    fileprivate static let prefixes = Dictionary(uniqueKeysWithValues:
+        allCases.filter { $0 != .all }.map { ($0.rawValue.lowercased(), $0) }
+    )
 }
 
 public struct LauncherQuery: Equatable {
@@ -18,7 +23,7 @@ public struct LauncherQuery: Equatable {
             text = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
         } else if mode == .all,
                   let split = trimmed.firstIndex(where: \.isWhitespace),
-                  let prefix = ["emoji": SearchMode.emoji, "apps": .apps, "docs": .docs][trimmed[..<split].lowercased()] {
+                  let prefix = SearchMode.prefixes[trimmed[..<split].lowercased()] {
             self.mode = prefix
             text = String(trimmed[split...]).trimmingCharacters(in: .whitespacesAndNewlines)
         } else {
