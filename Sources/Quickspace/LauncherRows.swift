@@ -22,6 +22,12 @@ struct LauncherRow {
     let action: LauncherAction
     let search: SearchText
 
+    /// The app bundle URL when this row launches an installed app.
+    var appURL: URL? {
+        if case .app(let url) = icon { return url }
+        return nil
+    }
+
     init(_ title: String, _ subtitle: String, kind: String, icon: RowIcon,
          action: LauncherAction, keywords: String = "") {
         self.init(title, subtitle, kind: kind, icon: icon, action: action, search: SearchText(title, keywords: keywords))

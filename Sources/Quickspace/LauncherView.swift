@@ -3,10 +3,81 @@ import QuickspaceCore
 
 final class LauncherPanel: NSPanel {
     var onCancel: (() -> Void)?
+    var onPinnedShortcut: ((Int) -> Void)?
+    var onTogglePin: (() -> Void)?
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
     override func cancelOperation(_ sender: Any?) { onCancel?() }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags == .command, let key = event.charactersIgnoringModifiers {
+            if key == "p" {
+                onTogglePin?()
+                return true
+            }
+            if let slot = Int(key), (1...PinnedApps.limit).contains(slot) {
+                onPinnedShortcut?(slot)
+                return true
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+struct PinnedItem {
+    let url: URL
+    let name: String
+}
+
+/// Compact app icons with ⌘N captions, shown at the right end of the search line.
+private final class PinnedStrip: NSStackView {
+    var onOpen: ((Int) -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        orientation = .horizontal
+        alignment = .top
+        spacing = 6
+        setHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    func set(_ items: [PinnedItem]) {
+        for view in arrangedSubviews {
+            removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        for (index, item) in items.enumerated() {
+            let slot = index + 1
+            let button = NSButton(image: NSWorkspace.shared.icon(forFile: item.url.path), target: self,
+                                  action: #selector(open(_:)))
+            button.isBordered = false
+            button.imagePosition = .imageOnly
+            button.imageScaling = .scaleProportionallyUpOrDown
+            button.tag = slot
+            button.toolTip = "\(item.name) (⌘\(slot))"
+            button.setAccessibilityLabel("\(item.name), pinned app \(slot)")
+            button.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                button.widthAnchor.constraint(equalToConstant: 24),
+                button.heightAnchor.constraint(equalToConstant: 24)
+            ])
+            let caption = NSTextField(labelWithString: "⌘\(slot)")
+            style(caption, size: 9, weight: .medium, color: .secondaryLabelColor)
+            let item = NSStackView(views: [button, caption])
+            item.orientation = .vertical
+            item.alignment = .centerX
+            item.spacing = 1
+            addArrangedSubview(item)
+        }
+        isHidden = items.isEmpty
+    }
+
+    @objc private func open(_ sender: NSButton) { onOpen?(sender.tag) }
 }
 
 private final class ResultsTable: NSTableView {
@@ -17,11 +88,18 @@ final class LauncherView: NSView {
     let search = NSTextField()
     let table: NSTableView = ResultsTable()
     var onMode: ((SearchMode) -> Void)?
+    var onPinnedOpen: ((Int) -> Void)? {
+        get { pinnedStrip.onOpen }
+        set { pinnedStrip.onOpen = newValue }
+    }
 
     private let section = NSTextField(labelWithString: "")
     private let count = NSTextField(labelWithString: "")
     private let footer = NSTextField(labelWithString: "")
-    private let shortcutHint = NSTextField(labelWithString: "↑ ↓  Navigate      ↩  Run      esc  Close")
+    private static let defaultHint = "↑ ↓  Navigate      ↩  Run      esc  Close"
+    private static let appHint = "↑ ↓  Navigate      ↩  Run      ⌘P  Pin      esc  Close"
+    private let shortcutHint = NSTextField(labelWithString: LauncherView.defaultHint)
+    private let pinnedStrip = PinnedStrip()
     private let empty = NSTextField(labelWithString: "No matches")
     private var modeButtons: [NSButton] = []
 
@@ -69,7 +147,11 @@ final class LauncherView: NSView {
         search.focusRingType = .none
         search.lineBreakMode = .byTruncatingTail
         search.setAccessibilityLabel("Search Quickspace")
-        let searchLine = stack([magnifier, search], spacing: 13)
+        search.setContentHuggingPriority(.init(1), for: .horizontal)
+        search.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        pinnedStrip.isHidden = true
+        let searchLine = stack([magnifier, search, pinnedStrip], spacing: 13)
+        searchLine.distribution = .fill
 
         modeButtons = SearchMode.allCases.enumerated().map { index, mode in
             let button = NSButton(title: mode.rawValue, target: self, action: #selector(chooseMode(_:)))
@@ -171,6 +253,22 @@ final class LauncherView: NSView {
         empty.isHidden = resultCount != 0
     }
 
+    func setPinned(_ items: [PinnedItem]) {
+        pinnedStrip.set(items)
+        // Keep the full placeholder readable as the pinned strip takes more of the search line.
+        let size: CGFloat = switch items.count {
+        case ...3: 23
+        case 4...6: 19
+        case 7...8: 16
+        default: 14
+        }
+        search.font = .systemFont(ofSize: size, weight: .regular)
+    }
+
+    func setPinHint(_ visible: Bool) {
+        shortcutHint.stringValue = visible ? Self.appHint : Self.defaultHint
+    }
+
     func setNotice(_ notice: String?) {
         footer.stringValue = notice ?? "Try :party for emoji or docs budget for files"
         shortcutHint.isHidden = notice != nil
@@ -189,7 +287,7 @@ final class LauncherView: NSView {
 }
 
 final class LauncherCell: NSTableCellView {
-    init(row: LauncherRow) {
+    init(row: LauncherRow, pinSlot: Int? = nil) {
         super.init(frame: .zero)
         let tile = NSView()
         tile.wantsLayer = true
@@ -217,7 +315,7 @@ final class LauncherCell: NSTableCellView {
 
         let title = NSTextField(labelWithString: row.title)
         let subtitle = NSTextField(labelWithString: row.subtitle)
-        let kind = NSTextField(labelWithString: row.kind)
+        let kind = NSTextField(labelWithString: pinSlot.map { "⌘\($0)" } ?? row.kind)
         style(title, size: 13, weight: .semibold, color: .labelColor)
         style(subtitle, size: 11, weight: .regular, color: .secondaryLabelColor)
         style(kind, size: 10, weight: .medium, color: .secondaryLabelColor)

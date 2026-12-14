@@ -2,7 +2,7 @@ import AppKit
 import QuickspaceCore
 
 @MainActor
-final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate {
+final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate, NSMenuDelegate {
     let panel = LauncherPanel(contentRect: NSRect(x: 0, y: 0, width: 650, height: 465),
                               styleMask: [.borderless], backing: .buffered, defer: false)
     private let view = LauncherView()
@@ -11,6 +11,8 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
     private var mode: SearchMode = .all
     private var rows: [LauncherRow] = []
     private var apps: [LauncherRow] = []
+    private var pins = PinnedApps(paths: UserDefaults.standard.stringArray(forKey: Launcher.pinsKey) ?? [])
+    private static let pinsKey = "pinnedApps"
     private var previousApp: NSRunningApplication?
     private var isDismissing = false
     private var pendingSearch: DispatchWorkItem?
@@ -35,6 +37,12 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
         view.table.target = self
         view.table.doubleAction = #selector(openClickedRow)
         view.onMode = { [weak self] in self?.switchMode(to: $0) }
+        view.onPinnedOpen = { [weak self] in self?.openPinned(slot: $0) }
+        panel.onPinnedShortcut = { [weak self] in self?.openPinned(slot: $0) }
+        panel.onTogglePin = { [weak self] in self?.togglePin(row: self?.view.table.selectedRow ?? -1) }
+        let menu = NSMenu()
+        menu.delegate = self
+        view.table.menu = menu
     }
 
     func toggle() {
@@ -51,6 +59,7 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
         let front = NSWorkspace.shared.frontmostApplication
         previousApp = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
         apps = AppEntry.installed().map(LauncherRow.app)
+        refreshPins()
         mode = .all
         view.search.stringValue = ""
         updateResults()
@@ -108,7 +117,63 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        LauncherCell(row: rows[row])
+        let row = rows[row]
+        return LauncherCell(row: row, pinSlot: row.appURL.flatMap { pins.slot(of: $0.path) })
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        updatePinHint()
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        guard rows.indices.contains(view.table.clickedRow), let url = rows[view.table.clickedRow].appURL else { return }
+        let title = pins.slot(of: url.path) == nil ? "Pin to Quickspace" : "Unpin from Quickspace"
+        let item = NSMenuItem(title: title, action: #selector(togglePinFromMenu), keyEquivalent: "")
+        item.target = self
+        item.tag = view.table.clickedRow
+        menu.addItem(item)
+    }
+
+    @objc private func togglePinFromMenu(_ sender: NSMenuItem) { togglePin(row: sender.tag) }
+
+    private func updatePinHint() {
+        let row = view.table.selectedRow
+        view.setPinHint(rows.indices.contains(row) && rows[row].appURL != nil)
+    }
+
+    /// Drops pins for apps that are no longer installed, saves, and redraws the icon strip.
+    private func refreshPins() {
+        let names = Dictionary(apps.compactMap { row in row.appURL.map { ($0.path, row.title) } },
+                               uniquingKeysWith: { first, _ in first })
+        pins = pins.pruned(keeping: Set(names.keys))
+        UserDefaults.standard.set(pins.paths, forKey: Launcher.pinsKey)
+        view.setPinned(pins.paths.map { PinnedItem(url: URL(fileURLWithPath: $0), name: names[$0] ?? $0) })
+    }
+
+    private func openPinned(slot: Int) {
+        guard let path = pins.path(forSlot: slot) else { return }
+        dismiss(restoreFocus: false)
+        actions.open(URL(fileURLWithPath: path, isDirectory: true))
+    }
+
+    private func togglePin(row index: Int) {
+        guard rows.indices.contains(index), let url = rows[index].appURL else {
+            view.setNotice("Select an app to pin it with ⌘P.")
+            return
+        }
+        let name = rows[index].title
+        switch pins.toggle(url.path) {
+        case .pinned(let slot): view.setNotice("Pinned \(name) as ⌘\(slot).")
+        case .unpinned: view.setNotice("Unpinned \(name).")
+        case .full:
+            view.setNotice("You can pin up to \(PinnedApps.limit) apps. Unpin one first.")
+            return
+        }
+        refreshPins()
+        let selected = view.table.selectedRow
+        view.table.reloadData()
+        if selected >= 0 { select(selected) }
     }
 
     @objc private func openClickedRow() { perform(row: view.table.clickedRow, copyOnly: false) }
