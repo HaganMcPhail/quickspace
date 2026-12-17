@@ -323,6 +323,8 @@ final class LauncherCell: NSTableCellView {
         subtitle.lineBreakMode = .byTruncatingTail
         kind.setContentCompressionResistancePriority(.required, for: .horizontal)
         textField = title
+        let hasSubtitle = !row.subtitle.isEmpty
+        subtitle.isHidden = !hasSubtitle
 
         addSubview(tile)
         tile.addSubview(icon)
@@ -336,7 +338,9 @@ final class LauncherCell: NSTableCellView {
             icon.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
             icon.centerYAnchor.constraint(equalTo: tile.centerYAnchor),
             title.leadingAnchor.constraint(equalTo: tile.trailingAnchor, constant: 11),
-            title.bottomAnchor.constraint(equalTo: centerYAnchor, constant: 1),
+            hasSubtitle
+                ? title.bottomAnchor.constraint(equalTo: centerYAnchor, constant: 1)
+                : title.centerYAnchor.constraint(equalTo: centerYAnchor),
             subtitle.leadingAnchor.constraint(equalTo: title.leadingAnchor),
             subtitle.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 2),
             kind.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -13),
