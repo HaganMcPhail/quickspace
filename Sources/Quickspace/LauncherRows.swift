@@ -67,8 +67,20 @@ struct LauncherRow {
     }
 
     static func app(_ entry: AppEntry) -> LauncherRow {
-        .init(entry.name, (entry.url.path as NSString).abbreviatingWithTildeInPath,
+        .init(entry.name, appSubtitle(for: entry.url),
               kind: "App", icon: .app(entry.url), action: .open(entry.url), search: entry.search)
+    }
+
+    /// Apps in a standard Applications folder (or a subfolder) need no path; others show where they live.
+    private static func appSubtitle(for url: URL) -> String {
+        let standardRoots = [
+            "/Applications",
+            "/System/Applications",
+            (NSHomeDirectory() as NSString).appendingPathComponent("Applications")
+        ]
+        let path = url.standardizedFileURL.path
+        if standardRoots.contains(where: { path.hasPrefix($0 + "/") }) { return "" }
+        return (path as NSString).abbreviatingWithTildeInPath
     }
 
     static func document(_ url: URL) -> LauncherRow {
